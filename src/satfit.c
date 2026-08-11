@@ -650,7 +650,7 @@ int main(int argc,char *argv[])
       adjust_fit(2);
       fit(orb,ia);
       satno_encode(orb.satno,satid);
-      printf("%s %8.3f %8.3f %8.3f %s %8.3f\n",satid,DEG(orb.mnan-orb0.mnan),DEG(orb.ascn-orb0.ascn),d.rms,ioddatafile,mjdmin-(SGDP4_jd0-2400000.5));
+      printf("%s %8.3f %8.3f %8.3f %8.3f %s %8.3f\n",satid,DEG(orb.mnan-orb0.mnan),DEG(orb.ascn-orb0.ascn),d.rms,hypot(DEG(orb.ascn-orb0.ascn),d.rms),ioddatafile,mjdmin-(SGDP4_jd0-2400000.5));
     }
     fclose(file);
     
