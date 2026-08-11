@@ -23,7 +23,7 @@ void usage(void)
 
   printf("-c TLEFILE  The file containing orbital elements in the form of TLEs, 3 lines per object\n");
   printf("            default: ./bulk.tle\n");
-  printf("-i SATNO    Filter only elements for objects with this NORAD catalog identifier\n");
+  printf("-i SATNO    Filter by numeric or Alpha-5 NORAD catalog identifier\n");
   printf("-I INTLDESG Filter only elements for objects with this international designator\n");
   printf("-u          Show only one object (MODE0 only)\n");
 
@@ -200,9 +200,10 @@ float orbital_longitude_at_midnight(orbit_t orb,double mjd0)
 
 int main(int argc,char *argv[])
 {
-  int arg=0,satno=0,header=0,oneline=0,no,name=0,desig=0,has_intldesg=0;
+  int arg=0,header=0,oneline=0,name=0,desig=0,has_intldesg=0;
+  long satno=0,no;
   char tlefile[LIM];
-  char line0[LIM],line1[LIM],line2[LIM],nfd[32],intldesg[16]="",desg[16]="";
+  char line0[LIM],line1[LIM],line2[LIM],nfd[32],intldesg[16]="",desg[16]="",satid[6];
   FILE *file;
   orbit_t orb;
   float aodp,perigee,apogee,period,lng;
@@ -242,7 +243,10 @@ int main(int argc,char *argv[])
       break;
 
     case 'i':
-      satno=atoi(optarg);
+      if (satno_decode(optarg,&satno)!=0) {
+	fprintf(stderr,"Invalid satellite ID: %s\n",optarg);
+	return 1;
+      }
       break;
 
     case 'I':
@@ -283,10 +287,11 @@ int main(int argc,char *argv[])
       // Find TLE line
       if (line1[0]=='1') {
 	fgetline(file,line2,LIM);
-	sscanf(line1+2,"%d",&no);
-	sscanf(line1+9,"%s",&desg);
+	memcpy(satid,line1+2,5);
+	satid[5]='\0';
+	sscanf(line1+9,"%s",desg);
 	
-	if ((satno==0 || satno==no) && (has_intldesg==0)) {
+	if (satno_decode(satid,&no)==0 && (satno==0 || satno==no) && (has_intldesg==0)) {
 	  if (name==1 && desig==0)
 	    printf("%s\n",line0);
 	  else if (name==0 && desig==1)
@@ -351,11 +356,12 @@ int main(int argc,char *argv[])
       orbit(orb,&aodp,&perigee,&apogee,&period);
       mjd=doy2mjd(orb.ep_year,orb.ep_day);
       mjd2nfd(mjd,nfd);
-      if (info==0) printf("%05d %10.4lf %8.4f %8.4f %8.4f %8.4f %8.6f %8.5f %e\n",orb.satno,mjd,DEG(orb.eqinc),DEG(orb.ascn),DEG(orb.argp),DEG(orb.mnan),orb.ecc,orb.rev,orb.bstar);
-      if (info==1) printf("%05d %6.0f x %6.0f x %6.2f %8.2f %8.6f %14.8lf\n",orb.satno,perigee,apogee,DEG(orb.eqinc),period,orb.ecc,mjd);
+      satno_encode(orb.satno,satid);
+      if (info==0) printf("%s %10.4lf %8.4f %8.4f %8.4f %8.4f %8.6f %8.5f %e\n",satid,mjd,DEG(orb.eqinc),DEG(orb.ascn),DEG(orb.argp),DEG(orb.mnan),orb.ecc,orb.rev,orb.bstar);
+      if (info==1) printf("%s %6.0f x %6.0f x %6.2f %8.2f %8.6f %14.8lf\n",satid,perigee,apogee,DEG(orb.eqinc),period,orb.ecc,mjd);
       if (info==2) {
 	    lng=orbital_longitude_at_midnight(orb,mjd);
-	    printf("%05d %10.4lf %8.4f %8.4f %8.4f %8.4f %8.6f %8.5f %10.4lf %8.4f\n",orb.satno,mjd,DEG(orb.eqinc),DEG(orb.ascn),DEG(orb.argp),DEG(orb.mnan),orb.ecc,orb.rev,floor(mjd),lng);
+	    printf("%s %10.4lf %8.4f %8.4f %8.4f %8.4f %8.6f %8.5f %10.4lf %8.4f\n",satid,mjd,DEG(orb.eqinc),DEG(orb.ascn),DEG(orb.argp),DEG(orb.mnan),orb.ecc,orb.rev,floor(mjd),lng);
       }
     }
     fclose(file);

@@ -13,6 +13,8 @@ extern "C" {
 
 /** satutl.c **/
 void read_kb(char *buf);
+int  satno_decode(const char *text, long *satno);
+int  satno_encode(long satno, char text[6]);
 int  read_twoline(FILE *fp, long satno, orbit_t *orb);
 void *vector(size_t num, size_t size);
 void print_orb(orbit_t *orb);

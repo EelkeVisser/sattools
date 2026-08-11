@@ -406,7 +406,7 @@ void plot_track(void)
   long imode;
   int isci;
   float isch;
-  char norad[7];
+  char norad[7],satid[6];
   struct sat s;
   float rmin,rmax;
   float xmin,ymin,zmin,xmax,ymax,zmax;
@@ -482,7 +482,8 @@ void plot_track(void)
 	if (m.plotreflection==2)
 	  plot_reflection(s);
 	if (!(sqrt(x*x+y*y)<XKMPER && z<0.0)) {
-	  sprintf(norad," %ld",Isat);
+	  satno_encode(Isat,satid);
+	  sprintf(norad," %s",satid);
 	  cpgsch(0.6);
 	  cpgtext(x,y,norad);
 	  cpgsch(isch);
@@ -1324,6 +1325,7 @@ void plot_map(int plotflag)
 int main(int argc,char *argv[])
 {
   int arg=0,plotflag=0;
+  long decoded_satno;
   char plottype[128]="/xs";
 
   // Initialize setup
@@ -1352,7 +1354,11 @@ int main(int argc,char *argv[])
       break;
 
     case 'i':
-      m.satno=atoi(optarg);
+      if (satno_decode(optarg,&decoded_satno)!=0) {
+	fprintf(stderr,"Invalid satellite ID: %s\n",optarg);
+	return 1;
+      }
+      m.satno=decoded_satno;
       break;
 
     case 'q':
@@ -1462,7 +1468,7 @@ void usage()
   printf("                [-L LNG] [-B LAT] [-R ZOOMSIZE] [-S ORIENTATION] [-h]\n\n");
   printf("-c TLEFILE      TLE file with orbital elements (3 lines per object)\n");
   printf("-t TIMESTAMP    Timestamp [YYYY-mm-ddTHH:MM:SS], default: now\n");
-  printf("-i SATNO        NORAD catalog ID of the selected satellite, default: 0\n");
+  printf("-i SATNO        Numeric or Alpha-5 NORAD catalog ID, default: 0\n");
   printf("                (all satellites in the TLE file)\n");
   printf("-l LENGTH       Integration length [seconds], default: 60\n");
   printf("-g DEVICE       PGPlot device (default: \"/xs\" --> interactive).\n");

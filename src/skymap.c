@@ -126,7 +126,7 @@ void usage()
   printf("skymap t:c:i:R:D:hs:d:l:P:r:V:p:A:E:S:L:B:H:\n\n");
   printf("t    date/time (yyyy-mm-ddThh:mm:ss.sss) [default: now]\n");
   printf("c    TLE catalog file [default: classfd.tle]\n");
-  printf("i    satellite ID (NORAD) [default: all]\n");
+  printf("i    numeric or Alpha-5 satellite ID (NORAD) [default: all]\n");
   printf("R    R.A. [hh:mm:ss.sss]\n");
   printf("D    Decl. [+dd:mm:ss.ss]\n");
   printf("A    Azimuth (deg)\n");
@@ -620,6 +620,7 @@ void allnight(void)
 int main(int argc,char *argv[])
 {
   int i,arg=0,isite=0;
+  long decoded_satno;
   double lat,lng;
   float alt;
 
@@ -680,13 +681,21 @@ int main(int argc,char *argv[])
       break;
 
     case 'i':
-      Isatsel=atoi(optarg);
+      if (satno_decode(optarg,&decoded_satno)!=0) {
+	fprintf(stderr,"Invalid satellite ID: %s\n",optarg);
+	return 1;
+      }
+      Isatsel=decoded_satno;
       m.leoflag=0;
       break;
       
     case 'P':
       m.planar=1;
-      m.pssatno=atoi(optarg);
+      if (satno_decode(optarg,&decoded_satno)!=0) {
+	fprintf(stderr,"Invalid satellite ID: %s\n",optarg);
+	return 1;
+      }
+      m.pssatno=(int) decoded_satno;
       m.psrmin=300;
       m.psrmax=1000;
       m.psnr=8;
@@ -1683,7 +1692,7 @@ void skymap_plotsatellite(char *filename,int satno,double mjd0,double dt)
   double mjd,jd,dx,dy,dz;
   double rx,ry,ra,de,azi,alt,r,t;
   float x,y;
-  char norad[7],satname[30],date[24];;
+  char norad[7],satid[6],satname[30],date[24];;
   float isch;
   float rsun,rearth,psun,pearth,p;
   int priority[]={28888,37348,39232,43941,48247,53883};
@@ -1719,7 +1728,8 @@ void skymap_plotsatellite(char *filename,int satno,double mjd0,double dt)
     if (m.leoflag==4 && strcmp(type,"GTO")!=0)
       continue;
 
-    sprintf(norad," %ld",Isat);
+    satno_encode(Isat,satid);
+    sprintf(norad," %s",satid);
 
     if (imode==SGDP4_ERROR)
       continue;
@@ -1771,7 +1781,7 @@ void skymap_plotsatellite(char *filename,int satno,double mjd0,double dt)
       // In field of view
       if (fabs(x)<m.fw && fabs(y)<m.fh && fflag==0) {
 	mjd2date(mjd,date);
-	printf("%.19s %05ld %6.1f %7.1f d %9.2f km %6.2f deg\n",date,Isat,s.mag,s.age,s.r,s.phase);
+	printf("%.19s %s %6.1f %7.1f d %9.2f km %6.2f deg\n",date,satid,s.mag,s.age,s.r,s.phase);
 	fflag=1;
       }
 
@@ -2191,7 +2201,8 @@ int print_tle(char *filename,int satno)
   FILE *fp;
   struct sat s;
   orbit_t orb;
-  char line[LIM],pline[LIM];
+  char line[LIM],pline[LIM],satid[6];
+  long line_satno;
   int flag=0;
 
   // Open TLE file
@@ -2202,8 +2213,14 @@ int print_tle(char *filename,int satno)
   }
   // Read TLEs
   while (fgetline(fp,line,LIM)>0) {
-    sscanf(line+2,"%ld",&Isat);
-    if (line[0]=='1' && (long) Isat==satno) {
+    if (line[0]=='1' && strlen(line)>=7) {
+      memcpy(satid,line+2,5);
+      satid[5]='\0';
+    } else {
+      satid[0]='\0';
+    }
+    if (line[0]=='1' && satno_decode(satid,&line_satno)==0 && line_satno==satno) {
+      Isat=line_satno;
       printf("\n%s%s",pline,line);
       fgetline(fp,line,LIM);
       printf("%s\n",line);
@@ -2389,7 +2406,8 @@ int plot_skymap(void)
 {
   int redraw=1,fov=0,status;
   float x,y;
-  char c,text[256],sra[16],sde[16],filename[LIM];
+  char c,text[256],sra[16],sde[16],filename[LIM],satid[6],planarid[6],input[32];
+  long decoded_satno;
   double ra,de,azi,alt,rx,ry;
   xyz_t sunpos;
 
@@ -2476,26 +2494,29 @@ int plot_skymap(void)
 	  else if (m.leoflag==4)
 	    sprintf(text,"GTO");
 	} else if (Isatsel>0) {
-	  sprintf(text,"%05d",(int) Isatsel);
+	  satno_encode(Isatsel,satid);
+	  sprintf(text,"%s",satid);
 	} else {
 	  strcpy(text,"");
 	}
       } else {
+	satno_encode(m.pssatno,planarid);
 	if (Isatsel==0) {
 	  if (m.leoflag==0)
-	    sprintf(text,"Planar search: %05d; All",m.pssatno);
+	    sprintf(text,"Planar search: %s; All",planarid);
 	  else if (m.leoflag==1)
-	    sprintf(text,"Planar search: %05d; LEO",m.pssatno);
+	    sprintf(text,"Planar search: %s; LEO",planarid);
 	  else if (m.leoflag==2)
-	    sprintf(text,"Planar search: %05d; HEO",m.pssatno);
+	    sprintf(text,"Planar search: %s; HEO",planarid);
 	  else if (m.leoflag==3)
-	    sprintf(text,"Planar search: %05d; GEO",m.pssatno);
+	    sprintf(text,"Planar search: %s; GEO",planarid);
 	  else if (m.leoflag==4)
-	    sprintf(text,"Planar search: %05d; GTO",m.pssatno);
+	    sprintf(text,"Planar search: %s; GTO",planarid);
 	} else if (Isatsel>0) {
-	  sprintf(text,"Planar search: %05d; %05d",m.pssatno,(int) Isatsel);
+	  satno_encode(Isatsel,satid);
+	  sprintf(text,"Planar search: %s; %s",planarid,satid);
 	} else {
-	  sprintf(text,"Planar search: %05d",m.pssatno);
+	  sprintf(text,"Planar search: %s",planarid);
 	}
       }
       cpgmtxt("T",0.6,1.0,1.0,text);
@@ -2716,10 +2737,18 @@ int plot_skymap(void)
     // Find satellite
     if (c=='f') {
       printf("Enter NORAD Satellite number: ");
-      status=scanf("%ld",&Isatsel);
+      status=scanf("%31s",input);
+      if (status!=1 || satno_decode(input,&decoded_satno)!=0) {
+	printf("Invalid satellite ID: %s\n",status==1 ? input : "");
+	Isatsel=-1;
+	redraw=1;
+	continue;
+      }
+      Isatsel=decoded_satno;
       
       if (Isatsel!=0 && !print_tle(m.tlefile,Isatsel)) {
-	printf("Satellite %ld not found!\n",Isatsel);
+	satno_encode(Isatsel,satid);
+	printf("Satellite %s not found!\n",satid);
 	Isatsel=-1;
       }      
       redraw=1;
@@ -3149,10 +3178,14 @@ struct observation decode_iod_observation(char *iod_line)
   int site_id;
   double sec,ra,mm,ss,de,dd,ds,day,mjd0;
   struct observation obs;
-  char secbuf[6],sn[2],degbuf[3];
+  char secbuf[6],sn[2],degbuf[3],satid[6];
+  long satno;
+  size_t line_length;
 
   // Strip newline
-  iod_line[strlen(iod_line)-1]='\0';
+  line_length=strlen(iod_line);
+  if (line_length>0 && iod_line[line_length-1]=='\n')
+    iod_line[--line_length]='\0';
 
   // Copy full line
   strcpy(obs.iod_line,iod_line);
@@ -3161,7 +3194,19 @@ struct observation decode_iod_observation(char *iod_line)
   obs.flag=1;
 
   // Get SSN
-  sscanf(iod_line,"%5d",&obs.ssn);
+  if (line_length>=5) {
+    memcpy(satid,iod_line,5);
+    satid[5]='\0';
+  } else {
+    satid[0]='\0';
+  }
+  if (line_length>=5 && satno_decode(satid,&satno)==0)
+    obs.ssn=(int) satno;
+  else {
+    fprintf(stderr,"Invalid satellite ID in IOD observation\n");
+    obs.ssn=0;
+    obs.flag=0;
+  }
 
   // Get site
   sscanf(iod_line+16,"%4d",&obs.site);

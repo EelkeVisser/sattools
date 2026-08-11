@@ -495,6 +495,7 @@ void old_circular_fit(void)
 int main(int argc,char *argv[])
 {
   int i,j,nobs=0;
+  long decoded_satno;
   int redraw=1,plot_residuals=0,adjust=0,quit=0,identify=0;
   int ia[]={0,0,0,0,0,0,0};
   float dx[]={0.1,0.1,0.35,0.35,0.6,0.6,0.85},dy[]={0.0,-0.25,0.0,-0.25,0.0,-0.25,0.0};
@@ -529,7 +530,11 @@ int main(int argc,char *argv[])
       break;
 
     case 'i':
-      satno=atoi(optarg);
+      if (satno_decode(optarg,&decoded_satno)!=0) {
+	fprintf(stderr,"Invalid satellite ID: %s\n",optarg);
+	return 1;
+      }
+      satno=(int) decoded_satno;
       break;
 
     case 't':
@@ -639,10 +644,13 @@ int main(int argc,char *argv[])
 
     // Loop over file
     while (read_twoline(file,satno,&orb)==0) {
+      char satid[6];
+
       orb0=orb;
       adjust_fit(2);
       fit(orb,ia);
-      printf("%05d %8.3f %8.3f %8.3f %s %8.3f\n",orb.satno,DEG(orb.mnan-orb0.mnan),DEG(orb.ascn-orb0.ascn),d.rms,ioddatafile,mjdmin-(SGDP4_jd0-2400000.5));
+      satno_encode(orb.satno,satid);
+      printf("%s %8.3f %8.3f %8.3f %s %8.3f\n",satid,DEG(orb.mnan-orb0.mnan),DEG(orb.ascn-orb0.ascn),d.rms,ioddatafile,mjdmin-(SGDP4_jd0-2400000.5));
     }
     fclose(file);
     
@@ -906,7 +914,12 @@ int main(int argc,char *argv[])
 	  orb.ep_year=2000+(int) floor(atof(string)/1000.0);
 	  orb.ep_day=atof(string)-1000*floor(atof(string)/1000.0);
 	}
-	if (i==9) orb.satno=atoi(string);
+	if (i==9) {
+	  if (satno_decode(string,&decoded_satno)==0)
+	    orb.satno=(int) decoded_satno;
+	  else
+	    printf("Invalid satellite ID: %s\n",string);
+	}
 	redraw=1;
 	continue;
       }
@@ -1202,13 +1215,17 @@ struct point decode_iod_observation(char *iod_line)
   int format,epoch,me,xe,sign;
   int site_id;
   double sec,ra,mm,ss,de,dd,ds,day,mjd0;
-  char secbuf[6],sn[2],degbuf[3],buf1[3],buf2[6];
+  char secbuf[6],sn[2],degbuf[3],buf1[3],buf2[6],satid[6];
+  long satno;
+  size_t line_length;
   struct point p;
   struct site s;
   xyz_t vel;
 
   // Strip newline
-  iod_line[strlen(iod_line)-1]='\0';
+  line_length=strlen(iod_line);
+  if (line_length>0 && iod_line[line_length-1]=='\n')
+    iod_line[--line_length]='\0';
 
   // Copy full line
   strcpy(p.iod_line,iod_line);
@@ -1217,7 +1234,19 @@ struct point decode_iod_observation(char *iod_line)
   p.flag=1;
 
   // Get SSN
-  sscanf(iod_line,"%5d",&p.satno);
+  if (line_length>=5) {
+    memcpy(satid,iod_line,5);
+    satid[5]='\0';
+  } else {
+    satid[0]='\0';
+  }
+  if (line_length>=5 && satno_decode(satid,&satno)==0)
+    p.satno=satno;
+  else {
+    fprintf(stderr,"Invalid satellite ID: %s\n",satid);
+    p.satno=0;
+    p.flag=0;
+  }
 
   // Get desig
   sscanf(iod_line+6,"%s %s",buf1,buf2);
@@ -1589,8 +1618,14 @@ void mjd2date(double mjd,int *year,int *month,double *day)
 // Format TLE
 void format_tle(orbit_t orb,char *line1,char *line2)
 {
-  int i,csum;
-  char sbstar[]=" 00000-0",bstar[13];
+  int csum;
+  size_t i,length;
+  char sbstar[]=" 00000-0",bstar[13],satid[6];
+
+  if (satno_encode(orb.satno,satid)!=0) {
+    fprintf(stderr,"Satellite number %d cannot be represented in Alpha-5 format\n",orb.satno);
+    exit(1);
+  }
 
   // Format Bstar term
   if (fabs(orb.bstar)>1e-9) {
@@ -1599,8 +1634,8 @@ void format_tle(orbit_t orb,char *line1,char *line2)
     sbstar[4] = bstar[5];  sbstar[5] = bstar[6];  sbstar[6] = bstar[8];  sbstar[7] = bstar[10];  sbstar[8] = '\0';
   }
   // Print lines
-  sprintf(line1,"1 %05dU %-8s %2d%012.8f  .00000000  00000-0 %8s 0    0",orb.satno,orb.desig,orb.ep_year-2000,orb.ep_day,sbstar);
-  sprintf(line2,"2 %05d %8.4f %8.4f %07.0f %8.4f %8.4f %11.8f    0",orb.satno,DEG(orb.eqinc),DEG(orb.ascn),1E7*orb.ecc,DEG(orb.argp),DEG(orb.mnan),orb.rev);
+  sprintf(line1,"1 %sU %-8s %2d%012.8f  .00000000  00000-0 %8s 0    0",satid,orb.desig,orb.ep_year-2000,orb.ep_day,sbstar);
+  sprintf(line2,"2 %s %8.4f %8.4f %07.0f %8.4f %8.4f %11.8f    0",satid,DEG(orb.eqinc),DEG(orb.ascn),1E7*orb.ecc,DEG(orb.argp),DEG(orb.mnan),orb.rev);
 
   // Compute checksums
   for (i=0,csum=0;i<strlen(line1);i++) {
@@ -1609,14 +1644,18 @@ void format_tle(orbit_t orb,char *line1,char *line2)
     else if (line1[i]=='-')
       csum++;
   }
-  sprintf(line1,"%s%d",line1,csum%10);
+  length=strlen(line1);
+  line1[length]='0'+csum%10;
+  line1[length+1]='\0';
   for (i=0,csum=0;i<strlen(line2);i++) {
     if (isdigit(line2[i]))
       csum+=line2[i]-'0';
     else if (line2[i]=='-')
       csum++;
   }
-  sprintf(line2,"%s%d",line2,csum%10);
+  length=strlen(line2);
+  line2[length]='0'+csum%10;
+  line2[length+1]='\0';
 
   return;
 }
@@ -1761,7 +1800,7 @@ void usage()
   printf("satfit d:c:i:haCo:p\n\n");
   printf("d    IOD observations\n");
   printf("c    TLE catalog\n");
-  printf("i    Satellite ID (NORAD)\n");
+  printf("i    Satellite ID (NORAD numeric or Alpha-5)\n");
   printf("C    Fit circular orbit\n");
   printf("p    No plotting\n");
   printf("o    Output TLE file\n");
@@ -1964,4 +2003,3 @@ void forward(double ra0,double de0,double ra,double de,double *x,double *y)
 
   return;
 }
-

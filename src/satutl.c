@@ -11,6 +11,74 @@ static char *st_start(char *buf);
 static long i_read(char *str, int start, int stop);
 static double d_read(char *str, int start, int stop);
 
+/* ====================================================================
+   Convert a numeric or Alpha-5 satellite ID to its catalog number.
+   Alpha-5 uses A-H, J-N and P-Z for catalog-number prefixes 10-33.
+   ==================================================================== */
+
+int satno_decode(const char *text, long *satno)
+{
+  static const char alpha5[] = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const char *prefix;
+  size_t i, length;
+  long value=0;
+  int first;
+
+  if (text==NULL || satno==NULL)
+    return -1;
+
+  length=strlen(text);
+  if (length==0 || length>5)
+    return -1;
+
+  first=toupper((unsigned char) text[0]);
+  if (isdigit((unsigned char) first)) {
+    for (i=0;i<length;i++) {
+      if (!isdigit((unsigned char) text[i]))
+	return -1;
+      value=10*value+(text[i]-'0');
+    }
+  } else {
+    if (length!=5)
+      return -1;
+    prefix=strchr(alpha5,first);
+    if (prefix==NULL)
+      return -1;
+    value=10+(prefix-alpha5);
+    for (i=1;i<length;i++) {
+      if (!isdigit((unsigned char) text[i]))
+	return -1;
+      value=10*value+(text[i]-'0');
+    }
+  }
+
+  *satno=value;
+  return 0;
+}
+
+/* ====================================================================
+   Convert a catalog number to its five-character numeric or Alpha-5 ID.
+   ==================================================================== */
+
+int satno_encode(long satno, char text[6])
+{
+  static const char alpha5[] = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  long prefix;
+
+  if (text==NULL || satno<0 || satno>339999)
+    return -1;
+
+  if (satno<100000) {
+    sprintf(text,"%05ld",satno);
+  } else {
+    prefix=satno/10000;
+    text[0]=alpha5[prefix-10];
+    sprintf(text+1,"%04ld",satno%10000);
+  }
+
+  return 0;
+}
+
  /* ====================================================================
    Read a string from key board, remove CR/LF etc.
    ==================================================================== */
@@ -40,49 +108,38 @@ int ii;
 
 int read_twoline(FILE *fp, long search_satno, orbit_t *orb)
 {
-  static char search[ST_SIZE];
   static char line1[ST_SIZE];
   static char line2[ST_SIZE];
+  char satid[6];
   char *st1, *st2;
-  int found;
+  long line1_satno,line2_satno;
   double bm, bx;
   
   // Set defaults
   strcpy(orb->desig,"");
 
-  st1 = line1;
-  st2 = line2;
-  
-  do {
-    if(fgets(line1, ST_SIZE-1, fp) == NULL) 
-      return -1;
-    st1 = st_start(line1);
-  } while(st1[0] != '1');
-  
-  if(search_satno > 0) {
-      found = 0;
-  } else {
-    found = 1;
-    search_satno = atol(st1+2);
-  }
-  sprintf(search, "1 %05ld", search_satno);
-  
-  do {
-    st1 = st_start(line1);
-    if(strncmp(st1, search, 7) == 0) {
-      found = 1;
+  for (;;) {
+    do {
+      if(fgets(line1, ST_SIZE-1, fp) == NULL)
+	return -1;
+      st1=st_start(line1);
+    } while(st1[0]!='1' || st1[1]!=' ' || strlen(st1)<7);
+
+    memcpy(satid,st1+2,5);
+    satid[5]='\0';
+    if (satno_decode(satid,&line1_satno)==0 &&
+	(search_satno<=0 || line1_satno==search_satno))
       break;
-    }
-  } while(fgets(line1, ST_SIZE-1, fp) != NULL);
-  
-    sprintf(search, "2 %05ld", search_satno);
-  
-  if(found) {
-    fgets(line2, ST_SIZE-1, fp);
-    st2 = st_start(line2);
   }
-  
-  if(!found || strncmp(st2, search, 7) != 0) {
+
+  if (fgets(line2, ST_SIZE-1, fp)==NULL)
+    return -1;
+  st2=st_start(line2);
+  if (st2[0]!='2' || st2[1]!=' ' || strlen(st2)<7)
+    return -1;
+  memcpy(satid,st2+2,5);
+  satid[5]='\0';
+  if (satno_decode(satid,&line2_satno)!=0 || line2_satno!=line1_satno) {
     return -1;
   }
   orb->ep_year = (int)i_read(st1, 19, 20);
@@ -108,7 +165,7 @@ int read_twoline(FILE *fp, long search_satno, orbit_t *orb)
   orb->rev  =     d_read(st2, 53, 63);
   orb->norb =     i_read(st2, 64, 68);
   
-  orb->satno = search_satno;
+  orb->satno = (int) line1_satno;
 
   //  sscanf(st1+9,"%s",orb->desig);
   strncpy(orb->desig,st1+9,8);
@@ -209,7 +266,11 @@ return ptr;
 
 void print_orb(orbit_t *orb)
 {
-  printf("# Satellite ID = %ld\n", (long)orb->satno);
+  char satid[6];
+
+  if (satno_encode(orb->satno,satid)!=0)
+    strcpy(satid,"?????");
+  printf("# Satellite ID = %s\n",satid);
   printf("# Satellite designation = %s\n",orb->desig);
   printf("# Epoch year = %d day = %.8f\n", orb->ep_year, orb->ep_day);
   printf("# Eccentricity = %.7f\n", orb->ecc);

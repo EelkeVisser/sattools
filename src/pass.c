@@ -71,6 +71,7 @@ void compute_track(orbit_t orb)
   char state[10]="",state1[10]="";
   double r,ra,de,phase,azi,alt,alt1;
   float mag;
+  char satid[6];
   double mjdrise,mjdmax,mjdset,mjdentry,mjdexit;
   int irise=-1,imax=-1,iset=-1,ientry=-1,iexit=-1;
   int i1=-1,i2=-1,i3=-1;
@@ -215,13 +216,15 @@ void compute_track(orbit_t orb)
       p[ipass].mjdset=pt[i3].mjd;
       p[ipass].length=86400.0*(pt[i3].mjd-pt[i1].mjd);
       p[ipass].altmax=pt[i2].alt;
+
+      satno_encode(orb.satno,satid);
       
-      sprintf(p[ipass].line,"%05d |%s %5.1f/%4.1f |%.8s %5.1f/%4.1f |%.8s %5.1f/%4.1f\n",orb.satno,
+      sprintf(p[ipass].line,"%s |%s %5.1f/%4.1f |%.8s %5.1f/%4.1f |%.8s %5.1f/%4.1f\n",satid,
 	      pt[i1].nfd,pt[i1].azi,pt[i1].alt,
 	      pt[i2].nfd+11,pt[i2].azi,pt[i2].alt,
 	      pt[i3].nfd+11,pt[i3].azi,pt[i3].alt);
-      sprintf(p[ipass].radio,"%05d %s %s %s %4.0f %5.1f\n",orb.satno,pt[i1].nfd,pt[i2].nfd,pt[i3].nfd,p[ipass].length,pt[i2].alt);
-      sprintf(p[ipass].skymap,"skymap -c %s -i %d -s %d -t %s -l %.0f",m.tlefile,orb.satno,m.site_id,pt[i1].nfd,p[ipass].length);
+      sprintf(p[ipass].radio,"%s %s %s %s %4.0f %5.1f\n",satid,pt[i1].nfd,pt[i2].nfd,pt[i3].nfd,p[ipass].length,pt[i2].alt);
+      sprintf(p[ipass].skymap,"skymap -c %s -i %s -s %d -t %s -l %.0f",m.tlefile,satid,m.site_id,pt[i1].nfd,p[ipass].length);
 
       flag=0;
       irise=-1;
@@ -256,6 +259,7 @@ int qsort_compare_mjdrise(const void *a,const void *b)
 int main(int argc,char *argv[])
 {
   int arg=0,radio=0;
+  long decoded_satno;
   FILE *file;
   orbit_t orb;
   int imode,quiet=0;
@@ -290,7 +294,11 @@ int main(int argc,char *argv[])
       break;
 
     case 'i':
-      m.satno=atoi(optarg);
+      if (satno_decode(optarg,&decoded_satno)!=0) {
+	fprintf(stderr,"Invalid satellite ID: %s\n",optarg);
+	return 1;
+      }
+      m.satno=decoded_satno;
       break;
 
     case 'l':
@@ -412,7 +420,7 @@ void usage()
   printf("pass t:c:i:s:l:hS:A:aPqm:R\n\n");
   printf("t    date/time (yyyy-mm-ddThh:mm:ss.sss) [default: now]\n");
   printf("c    TLE catalog file [default: classfd.tle]\n");
-  printf("i    satellite ID (NORAD) [default: all]\n");
+  printf("i    numeric or Alpha-5 satellite ID (NORAD) [default: all]\n");
   printf("s    site (COSPAR\n");
   printf("l    length [default: %d s]\n",m.length);
   printf("A    minimum satellite altitude [default: %.1f deg]\n",m.altmin);

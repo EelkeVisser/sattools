@@ -49,6 +49,23 @@ void obspos_xyz(double mjd,double lng,double lat,float alt,xyz_t *pos,xyz_t *vel
 struct data read_data(char *filename);
 void forward(double ra0,double de0,double ra,double de,double *x,double *y);
 
+static int decode_iod_satno(const char *line,int *satno)
+{
+  char satid[6];
+  long value;
+
+  if (line==NULL || satno==NULL || strlen(line)<5)
+    return -1;
+
+  memcpy(satid,line,5);
+  satid[5]='\0';
+  if (satno_decode(satid,&value)!=0)
+    return -1;
+
+  *satno=(int) value;
+  return 0;
+}
+
 void compute_residual(char *filename,struct point p,int satno)
 {
   int i,imode;
@@ -149,6 +166,7 @@ void split_file(struct data d,float dtmax)
 int main(int argc,char *argv[])
 {
   int i,arg=0,split=0;
+  long decoded_satno;
   struct data d;
   char *datafile,catalog[LIM];
   char *env;
@@ -169,7 +187,11 @@ int main(int argc,char *argv[])
       break;
 
     case 'i':
-      satno=atoi(optarg);
+      if (satno_decode(optarg,&decoded_satno)!=0) {
+	fprintf(stderr,"Invalid satellite ID: %s\n",optarg);
+	return 1;
+      }
+      satno=(int) decoded_satno;
       break;
 
     case 'c':
@@ -223,8 +245,12 @@ struct point decode_iod_observation(char *iod_line)
   struct site s;
   xyz_t vel;
 
+  size_t line_length;
+
   // Strip newline
-  iod_line[strlen(iod_line)-1]='\0';
+  line_length=strlen(iod_line);
+  if (line_length>0 && iod_line[line_length-1]=='\n')
+    iod_line[--line_length]='\0';
 
   // Copy full line
   strcpy(p.iod_line,iod_line);
@@ -233,7 +259,11 @@ struct point decode_iod_observation(char *iod_line)
   p.flag=1;
 
   // Get SSN
-  sscanf(iod_line,"%5d",&p.satno);
+  if (decode_iod_satno(iod_line,&p.satno)!=0) {
+    fprintf(stderr,"Invalid satellite ID in IOD observation\n");
+    p.satno=0;
+    p.flag=0;
+  }
 
   // Get site
   sscanf(iod_line+16,"%4d",&site_id);
@@ -496,7 +526,13 @@ int fgetline(FILE *file,char *s,int lim)
 
 void usage()
 {
-  printf("bla\n");
+  printf("usage: residuals -d IODFILE [-c TLEFILE] [-i SATNO] [-v] [-s SECONDS]\n\n");
+  printf("-d IODFILE  IOD observation file\n");
+  printf("-c TLEFILE  TLE catalog [default: $ST_TLEDIR/classfd.tle]\n");
+  printf("-i SATNO    Use a numeric or Alpha-5 NORAD catalog identifier\n");
+  printf("-v          Print decoded observations\n");
+  printf("-s SECONDS  Split observations at gaps larger than this value\n");
+  printf("-h          Print usage\n");
 
   return;
 }
@@ -527,7 +563,7 @@ double date2mjd(int year,int month,double day)
 // Read data
 struct data read_data(char *filename)
 {
-  int i=0;
+  int i=0,satno;
   char line[LIM];
   FILE *file;
   struct data d;
@@ -540,8 +576,9 @@ struct data read_data(char *filename)
   }
 
   // Count lines
-  while (fgetline(file,line,LIM)>0) 
-    i++;
+  while (fgetline(file,line,LIM)>0)
+    if (decode_iod_satno(line,&satno)==0)
+      i++;
   d.n=i;
 
   // Allocate
@@ -553,7 +590,7 @@ struct data read_data(char *filename)
   // Read data
   i=0;
   while (fgetline(file,line,LIM)>0) {
-    if (isdigit(line[0]))
+    if (decode_iod_satno(line,&satno)==0)
       d.p[i++]=decode_iod_observation(line);
   }
 
